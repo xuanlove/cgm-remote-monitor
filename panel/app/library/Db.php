@@ -331,6 +331,45 @@ final class Db
     /** Key for rate limiting: the client address, hashed so it is not stored raw. */
     public static function clientKey(): string
     {
-        return hash('sha256', (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+        return hash('sha256', self::clientIp());
+    }
+
+    /**
+     * The caller's address, honouring a reverse proxy's X-Forwarded-For.
+     *
+     * The documented deployment puts nginx next to php-fpm, so every request
+     * arrives from 127.0.0.1: without this, one throttle bucket would cover
+     * every user (one attacker could lock out the whole instance, and all API
+     * clients would share 120 requests a minute). X-Forwarded-For is trusted
+     * only when the installer enabled trust_proxy, or when the peer is a
+     * local/private address — the same rule Auth::isHttps applies to the
+     * proto header, so a direct public client cannot spoof its way past the
+     * limiter.
+     */
+    private static function clientIp(): string
+    {
+        $remote = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        $forwarded = trim(explode(',', (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''))[0]);
+
+        if ($forwarded !== '' && filter_var($forwarded, FILTER_VALIDATE_IP) !== false) {
+            $trusted = false;
+            try {
+                $trusted = self::setting('trust_proxy') === '1';
+            } catch (\Throwable $notInstalled) {
+                // No settings table yet: fall back to the peer-address rule.
+            }
+            if ($trusted || self::isPrivatePeer($remote)) {
+                return $forwarded;
+            }
+        }
+
+        return $remote !== '' ? $remote : 'unknown';
+    }
+
+    /** Whether the peer is a loopback/private address (i.e. a local proxy). */
+    private static function isPrivatePeer(string $remote): bool
+    {
+        return $remote !== ''
+            && filter_var($remote, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
     }
 }

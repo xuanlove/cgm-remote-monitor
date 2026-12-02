@@ -316,5 +316,24 @@ foreach ($fixtures as $name => $vars) {
 }
 check('every template renders', $broken === [], implode('; ', $broken));
 
+// A backend name is admin-entered free text. It must never be interpolated
+// into inline JavaScript: the HTML parser decodes entities inside onsubmit,
+// so an escaped quote would end the string and become code.
+$evilBackend = $backendRow(9, "x');alert(1);//");
+$adminHtml = render($driver, 'admin', [
+    'users' => [],
+    'backends' => [$evilBackend],
+    'error' => null,
+    'notice' => null,
+]);
+preg_match_all('/onsubmit="([^"]*)"/', $adminHtml, $handlers);
+$handlersWithPayload = array_filter($handlers[1], static fn(string $js): bool => str_contains($js, 'alert(1)'));
+check('no inline handler carries a backend name', $handlersWithPayload === [], implode(' | ', $handlersWithPayload));
+check('the confirm text travels in data-confirm', str_contains($adminHtml, 'data-confirm="'));
+check(
+    'the payload stays HTML-escaped inside the attribute',
+    preg_match('/data-confirm="[^"]*&#0*39;\);alert\(1\);\/\//', $adminHtml) === 1
+);
+
 echo $failures === 0 ? "\nOK — {$checks} checks passed\n" : "\n{$failures} of {$checks} checks failed\n";
 exit($failures === 0 ? 0 : 1);
