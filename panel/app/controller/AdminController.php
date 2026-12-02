@@ -220,17 +220,14 @@ class AdminController extends BaseController
               ORDER BY u.id'
         )->fetchAll();
 
-        // Messages carry admin-entered names and Nightscout error bodies.
+        // Messages carry admin-entered names and Nightscout error bodies;
+        // the template's default htmlentities filter escapes them exactly
+        // once. Escaping here too would show the entities literally.
         return $this->render('admin', [
             'users' => $users,
             'backends' => $this->backendsWithCounts(),
-            'error' => $error !== null ? self::esc($error) : null,
-            'notice' => $notice !== null ? self::esc($notice) : null,
+            'error' => $error,
+            'notice' => $notice,
         ]);
-    }
-
-    private static function esc(string $s): string
-    {
-        return htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 }

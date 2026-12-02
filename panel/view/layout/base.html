@@ -32,6 +32,17 @@
   .hint { color:var(--muted); font-size:12px; }
 {/literal}</style>
 {literal}<script>
+/* Confirmation prompts live in data-confirm, never in inline JavaScript:
+ * the text can carry admin-entered names, and an entity-decoded quote inside
+ * an onsubmit handler would terminate the string and turn it into code. */
+document.addEventListener('submit', function (e) {
+  var form = e.target;
+  var message = form && form.getAttribute ? form.getAttribute('data-confirm') : null;
+  if (message && !window.confirm(message)) {
+    e.preventDefault();
+  }
+}, true);
+
 /* Apply the stored theme before first paint to avoid a flash. */
 (function () {
   var t = localStorage.getItem('panel-theme') || 'dark';

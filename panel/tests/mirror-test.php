@@ -223,6 +223,47 @@ check('rateLimit allows the limit itself', Db::rateLimit('test', 'k', 2, 60));
 check('rateLimit blocks past the limit', !Db::rateLimit('test', 'k', 2, 60));
 check('rateLimit keeps identities apart', Db::rateLimit('test', 'other', 2, 60));
 
+// Throttling must see the real client behind the local nginx: sharing one
+// bucket per proxy address would let one attacker lock out every account.
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.9';
+$proxied = Db::clientKey();
+unset($_SERVER['HTTP_X_FORWARDED_FOR']);
+$direct = Db::clientKey();
+check(
+    'clientKey trusts X-Forwarded-For from a local proxy',
+    $proxied === hash('sha256', '203.0.113.9') && $proxied !== $direct
+);
+$_SERVER['REMOTE_ADDR'] = '8.8.8.8';
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.9';
+check(
+    'clientKey ignores a spoofed X-Forwarded-For from a public peer',
+    Db::clientKey() === hash('sha256', '8.8.8.8')
+);
+unset($_SERVER['HTTP_X_FORWARDED_FOR']);
+
+// Retention prunes profile snapshots per backend, never across backends:
+// a global LIMIT would evict every record of the backend that has existed
+// longer, leaving its users without a target band until the next sync.
+$pdo->prepare(
+    'INSERT INTO panel_ns_backends (id, name, url, secret_enc) VALUES (2, "second", "http://127.0.0.1:1338", "enc:v1:x")'
+)->execute();
+$bulk = $pdo->prepare(
+    'INSERT INTO panel_profiles (backend_id, ns_id, start_date, payload) VALUES (?, ?, ?, ?)'
+);
+for ($i = 0; $i < 35; $i++) {
+    $bulk->execute([1, 'fresh-' . $i, gmdate('c', (int)($now / 1000) - $i * 60), '{}']);
+}
+for ($i = 0; $i < 3; $i++) {
+    $bulk->execute([2, 'old-' . $i, gmdate('c', (int)($now / 1000) - 10 * 86400 - $i * 60), '{}']);
+}
+(new \app\service\CleanupRunner())->run([], static function (string $line): void {
+});
+$kept1 = (int)$pdo->query('SELECT COUNT(*) FROM panel_profiles WHERE backend_id = 1')->fetchColumn();
+$kept2 = (int)$pdo->query('SELECT COUNT(*) FROM panel_profiles WHERE backend_id = 2')->fetchColumn();
+check('cleanup caps the profile snapshot per backend', $kept1 === 30);
+check('cleanup keeps the older backend profiles', $kept2 === 3);
+
 @unlink($dbFile);
 @unlink($dbFile . '-wal');
 @unlink($dbFile . '-shm');

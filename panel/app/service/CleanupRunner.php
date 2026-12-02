@@ -45,12 +45,22 @@ final class CleanupRunner
         // The per-day report cache is obsolete now that reports read the mirror.
         $pdo->exec('DROP TABLE IF EXISTS panel_day_cache');
 
-        // Keep the snapshot bounded even if a sync failed halfway through pruning.
-        $pdo->exec(
-            'DELETE FROM panel_profiles WHERE ns_id NOT IN (
-                SELECT ns_id FROM panel_profiles ORDER BY start_date DESC, fetched_at DESC LIMIT 30
-            )'
+        // Keep each backend's snapshot bounded even if a sync failed halfway
+        // through pruning. Profiles are keyed by backend (several backends
+        // share one table), so the limit has to apply per backend — a global
+        // LIMIT would evict every record of a backend that has simply existed
+        // longer, leaving its users without a target band until the next sync.
+        $backendIds = $pdo->query('SELECT DISTINCT backend_id FROM panel_profiles')->fetchAll();
+        $prune = $pdo->prepare(
+            'DELETE FROM panel_profiles
+              WHERE backend_id = ? AND ns_id NOT IN (
+                SELECT ns_id FROM panel_profiles
+                 WHERE backend_id = ? ORDER BY start_date DESC, fetched_at DESC LIMIT 30
+              )'
         );
+        foreach ($backendIds as $row) {
+            $prune->execute([(int)$row['backend_id'], (int)$row['backend_id']]);
+        }
 
         $pdo->exec('PRAGMA optimize');
 

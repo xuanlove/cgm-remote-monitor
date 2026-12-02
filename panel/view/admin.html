@@ -40,7 +40,7 @@
             </form>
             {if condition="$b['user_count'] == 0"}
             <form method="post" action="/admin/backends/delete" style="display:inline;"
-                  onsubmit="return confirm('{:t_html('admin.confirmDelete', ['name' => $b['name']])}')">
+                  data-confirm="{:t_html('admin.confirmDelete', ['name' => $b['name']])}">
               <input type="hidden" name="csrf" value="{$csrf}">
               <input type="hidden" name="id" value="{$b.id}">
               <button class="danger" style="margin:0;padding:4px 10px;">{:t('admin.delete')}</button>
@@ -114,7 +114,7 @@
         <td class="hint">{$u.created_at}</td>
         <td>
           {if condition="$u['role'] !== 'admin'"}
-          <form method="post" action="/admin/users/delete" onsubmit="return confirm('{:t_html('adm.confirmDelete', ['name' => $u['username']])}')">
+          <form method="post" action="/admin/users/delete" data-confirm="{:t_html('adm.confirmDelete', ['name' => $u['username']])}">
             <input type="hidden" name="csrf" value="{$csrf}">
             <input type="hidden" name="id" value="{$u.id}">
             <button class="danger" style="margin:0;padding:4px 10px;">{:t('adm.delete')}</button>
